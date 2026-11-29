@@ -3,7 +3,7 @@ import {
   Activity, ArrowDownToLine, ArrowLeft, ArrowRight, Building2, Check, CheckCircle2,
   ChevronDown, CircleHelp, Clock3, FileCheck2, FileText, GraduationCap,
   LayoutDashboard, ListChecks, LoaderCircle, Menu, Plus, Search,
-  Settings2, ShieldCheck, Sparkles, Upload, UserRound, X, LogOut, LockKeyhole, Mail,
+  Settings2, ShieldCheck, Sparkles, Upload, UserRound, X, LogOut, LockKeyhole, Mail, Moon, Sun,
 } from "lucide-react";
 import {
   createAnalysis, decideSuggestion, downloadReport, extractHistory,
@@ -61,6 +61,7 @@ function LoginPage({ onLogin }) {
 }
 
 function App() {
+  const [theme, setTheme] = useState(() => window.localStorage.getItem("equivalencia-theme") || "light");
   const [user, setUser] = useState(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [screen, setScreen] = useState("home");
@@ -81,6 +82,11 @@ function App() {
   const [editingStudent, setEditingStudent] = useState(null);
   const [registerBusy, setRegisterBusy] = useState(false);
   const [coordinatorNote, setCoordinatorNote] = useState("");
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    window.localStorage.setItem("equivalencia-theme", theme);
+  }, [theme]);
 
   useEffect(() => {
     if (!error) return undefined;
@@ -245,7 +251,13 @@ function App() {
       </aside>
       <main className="main-area">
         <header className="topbar">
-          <div className="breadcrumbs"><span>Coordenação</span><span className="crumb-slash">/</span><strong>{screen === "wizard" ? (activeId ? "Análise " + activeId : "Nova análise") : screen === "list" ? "Análises" : "Visão geral"}</strong></div>
+          <div className="topbar-leading">
+            <button className="theme-toggle" type="button" onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")} aria-label={theme === "dark" ? "Ativar tema claro" : "Ativar tema noturno"} title={theme === "dark" ? "Ativar tema claro" : "Ativar tema noturno"}>
+              {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
+              <span>{theme === "dark" ? "Tema claro" : "Modo noturno"}</span>
+            </button>
+            <div className="breadcrumbs"><span>Coordenação</span><span className="crumb-slash">/</span><strong>{screen === "wizard" ? (activeId ? "Análise " + activeId : "Nova análise") : screen === "list" ? "Análises" : "Visão geral"}</strong></div>
+          </div>
           <div className="topbar-actions"><span className="secure-tag"><ShieldCheck size={14} /> Área da coordenação</span><button className="icon-button" title="Sair" onClick={signOut}><LogOut size={16} /></button></div>
         </header>
         {error && <div className="toast toast-error"><X size={16} />{error}<button onClick={() => setError("")}><X size={15} /></button></div>}
@@ -399,3 +411,4 @@ function ReportPreview({ analysis, note, setNote, busy, onDownload }) {
 }
 
 export default App;
+
