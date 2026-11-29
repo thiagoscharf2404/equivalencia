@@ -157,11 +157,19 @@ def _ler_tabelas_historico(linhas):
                         periodo=uni.group("periodo"),
                         nota=nota,
                     )
+                else:
+                    # Use o parser de linha para preservar a disciplina se a
+                    # coluna de carga não estiver legível nesta tabela.
+                    registro = _ler_linha_sem_cabecalho(
+                        f"{uni.group('codigo')} {resto}"
+                    )
                     if registro:
-                        indice_por_codigo[registro["codigo"]] = len(registros)
-                        registros.append(registro)
-                        ultimo_unioeste = registro
-                        continue
+                        registro["periodo"] = uni.group("periodo")
+                if registro:
+                    indice_por_codigo[registro["codigo"]] = len(registros)
+                    registros.append(registro)
+                    ultimo_unioeste = registro
+                    continue
 
         unipar = _LINHA_UNIPAR.match(linha)
         if unipar:
