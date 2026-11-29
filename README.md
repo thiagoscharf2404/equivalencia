@@ -12,7 +12,7 @@ React (frontend/) → FastAPI (api/) → PostgreSQL
                             └──────→ adaptador opcional de agente de equivalência
 ```
 
-O aplicativo Streamlit anterior continua disponível pelo `app.py` enquanto o fluxo React é integrado. As alterações existentes nesse código foram preservadas.
+O código legado do Streamlit ainda está no repositório para execução local, mas o serviço publicado pelo Docker usa React e FastAPI; ele não inicia o `app.py`.
 
 ### Publicar um link gratuito no Render
 
@@ -59,6 +59,17 @@ pnpm run dev
 ```
 
 A API aceita a origem `http://localhost:5173` por padrão. Para outro endereço, configure `FRONTEND_ORIGINS`. A URL da API pode ser definida no frontend com `VITE_API_URL` (por padrão, `http://localhost:8000/api`). Em produção, use HTTPS e `SESSION_COOKIE_SECURE=true`.
+
+## Extração do histórico acadêmico (RF036–RF040)
+
+A leitura de PDF usa `pypdf` para extrair texto com o modo de layout; DOCX é lido com `python-docx`, incluindo parágrafos e tabelas. O fluxo preserva código, nome, nota, carga horária, período e situação quando o parser os identifica. Campos ausentes ficam vazios e são apresentados como “Não identificado” para revisão do coordenador. O sistema não usa OCR; PDFs compostos apenas por imagem mostram um aviso e precisam ser enviados em versão pesquisável.
+
+Arquivos alterados para esta correção:
+- `services/extracao_historico.py`: preservar campos identificados e não eliminar disciplina sem carga horária.
+- `frontend/src/App.jsx`: exibir os seis campos e sinalizar os que não foram encontrados.
+- `README.md`: registrar estratégia, bibliotecas, limitação de OCR e arquitetura publicada.
+
+A API e o banco já armazenam nota e período, então esta correção não exige alteração de esquema ou migração.
 
 ## Fluxo da coordenação
 
