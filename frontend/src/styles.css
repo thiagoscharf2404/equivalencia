@@ -90,3 +90,13 @@ html[data-theme="dark"] .login-card>p,html[data-theme="dark"] .login-field{color
 html[data-theme="dark"] .login-form-icon{background:var(--surface);border-color:var(--line)}
 @media(max-width:720px){.topbar-leading{gap:8px}.topbar-leading .breadcrumbs span:first-child,.topbar-leading .breadcrumbs .crumb-slash{display:none}.theme-toggle{padding:0 8px}.theme-toggle span{font-size:0}.theme-toggle svg{flex:none}}
 
+/* Pequeno aumento global de tipografia sem ampliar os ícones. */
+html :is(.brand,.workspace-label,.nav-group-label,.nav-item,.nav-count,.help-card strong,.help-card span,.help-card button,.profile-text strong,.profile-text span,.breadcrumbs,.secure-tag,.theme-toggle,.welcome-row h1,.page-heading h1,.eyebrow,.welcome-row p,.page-heading p,.button,.metric-label,.metric-card>strong,.metric-card>small,.panel-heading h2,.panel-heading p,.guide-panel h2,.guide-panel>p,.guide-steps div,.text-button,.search-box input,th,td,td strong,.student-cell small,.status-pill,.table-empty,.rail-step strong,.rail-step small,.card-step-label,.form-card h2,.form-intro,.field,.field input,.field select,.inline-note,.file-copy strong,.file-copy>span,.file-chip,.browse-button,.toast,.stage-summary strong,.stage-summary small,.tag,.ai-prep h3,.ai-prep p,.ai-contract,.table-heading strong,.table-heading span,.editable-table input,.ai-next strong,.ai-next small,.suggestion-label,.suggestion-top h3,.confidence,.suggestion-card>p,.evidence-box,.empty-stage strong,.empty-stage span,.result-panel h3,.result-panel p,.student-option strong,.student-option small,.login-card h2,.login-card>p,.login-field,.login-input input,.login-input select,.login-secure,.login-help){font-size:calc(1em + 1px)}
+
+/* Ícones dos indicadores centralizados e ligeiramente elevados. */
+.metric-card{position:relative;grid-template-columns:1fr;grid-template-rows:36px auto auto auto;row-gap:2px;justify-items:center;text-align:center;min-height:140px}
+.metric-icon{grid-column:1;grid-row:1;align-self:start;justify-self:center;transform:translateY(-4px)}
+.metric-label{grid-column:1;grid-row:2}
+.metric-card>strong{grid-column:1;grid-row:3;margin-top:0}
+.metric-card>small{grid-column:1;grid-row:4}
+
