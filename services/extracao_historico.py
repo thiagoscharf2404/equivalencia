@@ -96,29 +96,35 @@ def _criar_registro(campos, evidencia):
         return None
     if _sem_acentos(registro.get("codigo") or "") in _CODIGOS_ADMINISTRATIVOS:
         return None
-    # Cabeçalhos e dados cadastrais costumam estar em caixa alta e eram
-    # confundidos com matérias. Exigimos uma carga horária explícita e válida
-    # para manter somente linhas que podem participar da equivalência.
-    carga = _CARGA_NUMERICA.fullmatch(registro.get("carga_horaria") or "")
-    if not carga or not 1 <= int(carga.group(1)) <= 1000:
-        return None
-    if not registro.get("nome") or len(registro["nome"].strip()) < 3:
+    # Uma carga ausente não apaga os outros dados identificados.
+    if registro.get("nome") and len(registro["nome"].strip()) < 3:
         return None
     return registro
 
 
-def _montar_registro(codigo, nome, carga, situacao, periodo=None):
-    """Cria um registro limitado a disciplina, código, carga e situação."""
+def _montar_registro(codigo, nome, carga, situacao, periodo=None, nota=None):
+    """Monta um registro sem preencher campos que não foram localizados."""
     nome = re.sub(r"\s+", " ", nome or "").strip(" -–|\t")
-    if not nome or len(nome) < 3 or not carga or not 1 <= int(carga) <= 1000:
+    codigo = (codigo or "").strip() or None
+    if not nome or len(nome) < 3:
         return None
+    if _ROTULO_ADMINISTRATIVO.search(_sem_acentos(nome)):
+        return None
+    if _sem_acentos(codigo or "") in _CODIGOS_ADMINISTRATIVOS:
+        return None
+    carga_match = _CARGA_NUMERICA.fullmatch(str(carga or ""))
+    carga_valida = (
+        str(int(carga_match.group(1)))
+        if carga_match and 1 <= int(carga_match.group(1)) <= 1000
+        else None
+    )
     return {
         "codigo": codigo,
         "nome": nome,
-        "nota": None,
-        "carga_horaria": str(int(carga)),
-        "periodo": None,
-        "situacao": situacao,
+        "nota": (nota or "").strip() or None,
+        "carga_horaria": carga_valida,
+        "periodo": (periodo or "").strip() or None,
+        "situacao": (situacao or "").strip() or None,
         "texto_origem": "",
     }
 
@@ -137,11 +143,19 @@ def _ler_tabelas_historico(linhas):
             celulas = re.split(r"\s{2,}", resto.strip())
             if len(celulas) >= 4:
                 carga = re.fullmatch(r"\d{1,3}", celulas[-4].strip())
-                situacao = celulas[-1].strip().upper()
-                if carga and situacao == "A":
+                situacao = celulas[-1].strip()
+                nota = celulas[-2].strip() if len(celulas) >= 2 else ""
+                if not re.fullmatch(r"\d{1,2}(?:[,.]\d{1,2})?", nota):
+                    nota = None
+                if carga:
                     nome = " ".join(celulas[:-4]).strip()
                     registro = _montar_registro(
-                        uni.group("codigo"), nome, carga.group(0), "Aprovado"
+                        uni.group("codigo"),
+                        nome,
+                        carga.group(0),
+                        situacao,
+                        periodo=uni.group("periodo"),
+                        nota=nota,
                     )
                     if registro:
                         indice_por_codigo[registro["codigo"]] = len(registros)
@@ -160,18 +174,20 @@ def _ler_tabelas_historico(linhas):
                 (i for i, celula in enumerate(celulas) if _SITUACAO_UNIPAR.fullmatch(celula.strip())),
                 None,
             )
-            if carga_indice is not None and situacao_indice is not None and len(celulas) >= 3:
+            if len(celulas) >= 3:
                 nome = celulas[2]
-                situacao_original = celulas[situacao_indice].strip().upper()
-                situacao = {
-                    "REP NOTA": "Reprovado por nota",
-                    "A CURSAR": "A cursar",
-                }.get(situacao_original, "Aprovado")
+                situacao = celulas[situacao_indice].strip() if situacao_indice is not None else None
+                carga = (
+                    _CARGA_UNIPAR.fullmatch(celulas[carga_indice].strip()).group(1)
+                    if carga_indice is not None
+                    else None
+                )
                 registro = _montar_registro(
                     unipar.group("codigo"),
                     nome,
-                    _CARGA_UNIPAR.fullmatch(celulas[carga_indice].strip()).group(1),
+                    carga,
                     situacao,
+                    periodo=unipar.group("periodo"),
                 )
                 if registro:
                     indice_por_codigo[registro["codigo"]] = len(registros)
@@ -357,20 +373,19 @@ def extrair_disciplinas(nome_arquivo, conteudo):
         resultados = _interpretar_linhas_equivalencia(linhas) if extensao == ".pdf" else []
     if not resultados:
         resultados = _interpretar_linhas(linhas)
-    # A tela de revisão e a análise precisam somente destes quatro campos;
-    # descartar nota, período e trecho bruto evita guardar conteúdo irrelevante.
+    # Preserve os dados encontrados e mantenha campos ausentes vazios para revisão.
     resultados = [
         {
             "codigo": item.get("codigo"),
             "nome": item.get("nome"),
-            "nota": None,
+            "nota": item.get("nota"),
             "carga_horaria": item.get("carga_horaria"),
-            "periodo": None,
+            "periodo": item.get("periodo"),
             "situacao": item.get("situacao"),
             "texto_origem": "",
         }
         for item in resultados
-        if item.get("nome") and item.get("carga_horaria")
+        if item.get("nome") or item.get("codigo")
     ]
     for item in resultados:
         status = (item.get("situacao") or "").strip().upper()
@@ -385,7 +400,7 @@ def extrair_disciplinas(nome_arquivo, conteudo):
         aviso = "Não foi possível extrair texto. O PDF pode ser uma imagem digitalizada; os dados não foram inferidos."
     elif not resultados:
         aviso = (
-            "Não encontrei disciplinas com carga horária identificável. Confira se anexou "
-            "o histórico acadêmico correto e se as linhas mostram nome e carga horária."
+            "Não consegui identificar disciplinas no histórico. Confira se anexou o "
+            "documento correto e se as linhas contêm dados legíveis das disciplinas."
         )
     return resultados, aviso
