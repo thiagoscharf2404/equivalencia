@@ -32,6 +32,7 @@ from database import (
 from services.comparacao_carga_horaria import comparar_carga_horaria
 from services.documentos import extrair_texto_documento, validar_historico, validar_plano_origem
 from services.extracao_historico import extrair_disciplinas
+from services.situacao_academica import classificar_situacao
 from services.equivalencia_agent import get_agent
 
 
@@ -236,6 +237,23 @@ def _suggestions(analysis_id: int):
     ]
 
 
+def _disciplina_extraida_payload(row):
+    resultado, motivo = classificar_situacao(row[6])
+    return {
+        "id": row[0],
+        "code": row[1],
+        "name": row[2],
+        "grade": row[3],
+        "hours": row[4],
+        "period": row[5],
+        "status": row[6],
+        "evidence": row[7],
+        "reviewed": row[8],
+        "academic_result": resultado,
+        "academic_reason": motivo,
+    }
+
+
 def _analysis_payload(analysis_id: int):
     data = _analysis_or_404(analysis_id)
     extraction, disciplines = obter_extracao_historico(analysis_id)
@@ -274,14 +292,7 @@ def _analysis_payload(analysis_id: int):
             "confirmed": extraction[4] is not None,
             "warning": extraction[3],
             "processed_at": extraction[2].isoformat() if extraction[2] else None,
-            "rows": [
-                {
-                    "id": row[0], "code": row[1], "name": row[2], "grade": row[3],
-                    "hours": row[4], "period": row[5], "status": row[6],
-                    "evidence": row[7], "reviewed": row[8],
-                }
-                for row in disciplines
-            ],
+            "rows": [_disciplina_extraida_payload(row) for row in disciplines],
         },
         "suggestions": _suggestions(analysis_id),
     }
