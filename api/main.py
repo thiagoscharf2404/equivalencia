@@ -235,7 +235,15 @@ def _suggestions(analysis_id: int):
             "target_course": row[13],
             "target_matrix": row[14],
             "evidence_summary": "; ".join(
-                str(value) for value in (row[5] or {}).values() if value
+                f"{label}: {str((row[5] or {}).get(key) or '').strip()}"
+                for key, label in (
+                    ("source_topics", "Conteúdo de origem"),
+                    ("target_topics", "Conteúdo de destino"),
+                    ("overlap", "Pontos em comum"),
+                    ("workload", "Carga horária"),
+                    ("limitations", "Limitações dos dados"),
+                )
+                if str((row[5] or {}).get(key) or "").strip()
             ),
         }
         for row in rows
