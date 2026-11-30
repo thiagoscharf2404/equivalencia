@@ -134,3 +134,18 @@ html[data-theme="dark"] .academic-result-blocked { color: #f0c878; background: #
 :root[data-theme="dark"] .workload-pass{background:#14291f;color:#9bd6b4;border-color:#28513b}
 :root[data-theme="dark"] .workload-fail{background:#321d1d;color:#efaaa0;border-color:#65403b}
 :root[data-theme="dark"] .workload-pending{background:#30291a;color:#e3cb85;border-color:#5c4b25}
+
+
+/* Estados legíveis do resultado da análise por IA. */
+.ai-result-banner,.ai-error-note{display:flex;flex-direction:column;gap:5px;padding:11px 13px;border-radius:8px;font-size:10px;line-height:1.45}
+.ai-result-banner{margin-bottom:12px;border:1px solid #dfe7f5;background:#f7f9fd;color:#56657a}
+.ai-result-banner strong,.ai-error-note strong{font-size:11px;color:#334158}
+.ai-result-banner span,.ai-error-note span{color:#728096}
+.ai-empty{gap:10px}
+.ai-empty .button{margin-top:5px}
+.ai-error-note{margin:12px 0 0;border:1px solid #f2d8d2;background:#fff4f1;color:#944d42}
+:root[data-theme="dark"] .ai-result-banner{background:#1b2431;border-color:#34445a;color:#b8c7dc}
+:root[data-theme="dark"] .ai-result-banner strong{color:#e0e8f4}
+:root[data-theme="dark"] .ai-error-note{background:#321d1d;border-color:#65403b;color:#efaaa0}
+:root[data-theme="dark"] .ai-error-note strong{color:#f2c1ba}
+:root[data-theme="dark"] .ai-error-note span{color:#e0a8a0}
