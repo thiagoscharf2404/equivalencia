@@ -71,6 +71,18 @@ Arquivos alterados para esta correção:
 
 A API e o banco já armazenam nota e período, então esta correção não exige alteração de esquema ou migração.
 
+## Situação acadêmica na equivalência (RF044–RF045)
+
+A validação usa `services/situacao_academica.py`: situações explicitamente aprovadas são elegíveis; reprovações são excluídas com o motivo; situações ausentes ou não reconhecidas ficam bloqueadas e aguardam correção. A API retorna o resultado e o motivo por disciplina para a interface React. A geração e o cadastro de sugestões continuam limitados às disciplinas confirmadas e aprovadas, e a conferência de carga horária segue aplicada.
+
+Arquivos alterados:
+- `api/main.py`: inclui classificação e motivo no retorno da extração.
+- `frontend/src/App.jsx`: mostra o resultado e o motivo ao coordenador.
+- `frontend/src/styles.css`: diferencia visualmente elegíveis, excluídas e bloqueadas, inclusive no tema noturno.
+- `README.md`: registra a decisão técnica e os arquivos alterados.
+
+Não foi necessária migração de banco: situação, confirmação e revisão já são persistidas.
+
 ## Fluxo da coordenação
 
 1. Localizar um cadastro de aluno ou cadastrar um novo. O mesmo cadastro pode ser reutilizado em várias análises; RA é opcional.
