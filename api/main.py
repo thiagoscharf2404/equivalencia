@@ -189,6 +189,11 @@ class ManualSuggestionInput(BaseModel):
     rationale: str = Field(min_length=1, max_length=2000)
 
 
+class WorkloadComparisonInput(BaseModel):
+    source_id: int
+    target_id: int
+
+
 def _analysis_or_404(analysis_id: int):
     data = obter_analise(analysis_id)
     if data is None:
@@ -581,6 +586,89 @@ def list_candidates(analysis_id: int):
     if not data["extraction"] or not data["extraction"]["confirmed"]:
         raise HTTPException(status_code=409, detail="Confirme os dados extraídos antes de escolher disciplinas.")
     return _build_agent_context(analysis_id)["candidates"]
+
+
+@app.get("/api/analyses/{analysis_id}/workload-options")
+def workload_options(analysis_id: int):
+    data = _analysis_payload(analysis_id)
+    if not data["extraction"] or not data["extraction"]["confirmed"]:
+        raise HTTPException(status_code=409, detail="Confirme os dados do histórico antes de comparar cargas horárias.")
+    _, extracted = obter_extracao_historico(analysis_id)
+    sources = [
+        {
+            "id": row[0], "code": row[1], "name": row[2],
+            "hours": row[4], "status": row[6],
+        }
+        for row in extracted
+        if row[8] and classificar_situacao(row[6])[0] == "Elegível"
+    ]
+    with obter_conexao() as connection, connection.cursor() as cursor:
+        cursor.execute(
+            """SELECT d.id, d.codigo, d.nome, d.carga_horaria, c.nome, m.codigo
+                 FROM disciplina d
+                 JOIN matriz m ON m.id = d.matriz_id
+                 JOIN curso c ON c.id = m.curso_id
+                WHERE c.unidade_id = (SELECT unidade_id FROM curso WHERE id = %s)
+                ORDER BY c.nome, m.codigo, d.periodo, d.nome""",
+            (data[7],),
+        )
+        targets = cursor.fetchall()
+    return {
+        "sources": sources,
+        "targets": [
+            {
+                "id": row[0], "code": row[1], "name": row[2],
+                "hours": row[3], "course": row[4], "matrix": row[5],
+            }
+            for row in targets
+        ],
+    }
+
+
+@app.post("/api/analyses/{analysis_id}/workload-check")
+def check_workload(analysis_id: int, payload: WorkloadComparisonInput):
+    data = _analysis_payload(analysis_id)
+    if not data["extraction"] or not data["extraction"]["confirmed"]:
+        raise HTTPException(status_code=409, detail="Confirme os dados do histórico antes de comparar cargas horárias.")
+    _, extracted = obter_extracao_historico(analysis_id)
+    source = next(
+        (
+            row for row in extracted
+            if row[0] == payload.source_id
+            and row[8]
+            and classificar_situacao(row[6])[0] == "Elegível"
+        ),
+        None,
+    )
+    if source is None:
+        raise HTTPException(status_code=422, detail="Selecione uma disciplina de origem aprovada e revisada.")
+    with obter_conexao() as connection, connection.cursor() as cursor:
+        cursor.execute(
+            """SELECT d.id, d.codigo, d.nome, d.carga_horaria, c.nome, m.codigo
+                 FROM disciplina d
+                 JOIN matriz m ON m.id = d.matriz_id
+                 JOIN curso c ON c.id = m.curso_id
+                WHERE d.id = %s
+                  AND c.unidade_id = (SELECT unidade_id FROM curso WHERE id = %s)""",
+            (payload.target_id, data[7]),
+        )
+        target = cursor.fetchone()
+    if target is None:
+        raise HTTPException(status_code=422, detail="A disciplina de destino não pertence à unidade desta análise.")
+    comparison = comparar_carga_horaria(source[4], target[3])
+    return {
+        "source": {
+            "id": source[0], "code": source[1], "name": source[2],
+            "hours": str(comparison["origem"]) if comparison["origem"] is not None else None,
+        },
+        "target": {
+            "id": target[0], "code": target[1], "name": target[2],
+            "hours": str(comparison["destino"]) if comparison["destino"] is not None else None,
+            "course": target[4], "matrix": target[5],
+        },
+        "attended": comparison["atendido"],
+        "reason": comparison["motivo"],
+    }
 
 
 @app.post("/api/analyses/{analysis_id}/manual-suggestions", status_code=201)
