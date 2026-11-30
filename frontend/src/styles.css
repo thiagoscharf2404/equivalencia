@@ -97,3 +97,15 @@ html[data-theme="dark"] .login-form-icon{background:var(--surface);border-color:
 .metric-card>strong{grid-column:1;grid-row:3;margin-top:0}
 .metric-card>small{grid-column:1;grid-row:4}
 
+
+
+/* Exibe a elegibilidade acadêmica e o motivo associado na revisão. */
+.eligibility-cell { min-width: 220px; white-space: normal; }
+.eligibility-cell small { display: block; max-width: 260px; margin-top: 5px; color: var(--muted); font-size: 11px; line-height: 1.4; }
+.academic-result { display: inline-block; padding: 4px 8px; border-radius: 20px; font-size: 11px; }
+.academic-result-eligible { color: #287959; background: #eaf6f0; }
+.academic-result-excluded { color: #a84036; background: #fff0ef; }
+.academic-result-blocked { color: #93671e; background: #fff7e9; }
+html[data-theme="dark"] .academic-result-eligible { color: #8bd1b0; background: #1e3c32; }
+html[data-theme="dark"] .academic-result-excluded { color: #ffaaa3; background: #482b2e; }
+html[data-theme="dark"] .academic-result-blocked { color: #f0c878; background: #44371f; }
