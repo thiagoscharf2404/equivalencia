@@ -114,6 +114,8 @@ A IA é uma fonte de sugestões. A decisão acadêmica continua com o coordenado
 
 A integração usa `services/equivalencia_agent.py`, adaptador REST `GeminiAgent`, com `GEMINI_MODEL` (no Render, `gemini-2.5-flash`). Antes da chamada, a API exige histórico confirmado, disciplina de origem revisada e aprovada, carga horária suficiente, plano de origem com texto legível e conteúdo cadastrado nas disciplinas de destino. O Gemini compara ementas, tópicos, objetivos e carga horária; nome semelhante, sozinho, não é evidência.
 
+O sistema envia ao Gemini o texto dos planos de origem e os dados acadêmicos usados na comparação; o nome e o RA do aluno não são enviados. A cota gratuita pode mudar. Use somente documentos de teste autorizados.
+
 A resposta estruturada diferencia `matched`, `no_match` e `insufficient_data`, trazendo mensagem, justificativa, confiança e evidências (tópicos de origem e destino, sobreposição, carga horária e limitações). A API valida se os pares retornados estavam entre os candidatos autorizados. A interface mostra separadamente falta de dados, ausência de correspondência, falta de pares aptos, IA indisponível e falha; oferece nova tentativa quando a IA está indisponível ou falha. Sugestões começam pendentes e somente ações do coordenador aprovam ou rejeitam. Uma nova execução não apaga decisões humanas existentes.
 
 Resultados e tentativas são associados à análise na tabela `analise_ia_resultado`, com status, serviço, modelo, mensagem e data. A migração `sql/migrations/ai_analysis_results.sql` precisa ser aplicada ao PostgreSQL antes da publicação para persistir esses estados. Sem a migração, a API continua respondendo, mas registra aviso e não consegue manter o estado após reabrir a análise.
