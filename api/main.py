@@ -259,6 +259,55 @@ def _disciplina_extraida_payload(row):
     }
 
 
+def _latest_ai_result(analysis_id: int):
+    with obter_conexao() as connection, connection.cursor() as cursor:
+        cursor.execute("SELECT to_regclass('public.analise_ia_resultado')")
+        if cursor.fetchone()[0] is None:
+            return None
+        cursor.execute(
+            """SELECT provider, model, status, message, created_at
+                 FROM analise_ia_resultado
+                WHERE analysis_id = %s
+                ORDER BY id DESC LIMIT 1""",
+            (analysis_id,),
+        )
+        row = cursor.fetchone()
+    if row is None:
+        return None
+    return {
+        "provider": row[0],
+        "model": row[1],
+        "status": row[2],
+        "message": row[3],
+        "created_at": row[4].isoformat() if row[4] else None,
+    }
+
+
+def _record_ai_result(analysis_id: int, provider: str | None, model: str | None, status: str, message: str):
+    result = {
+        "provider": provider,
+        "model": model,
+        "status": status,
+        "message": message,
+        "created_at": None,
+    }
+    with obter_conexao() as connection, connection.cursor() as cursor:
+        cursor.execute("SELECT to_regclass('public.analise_ia_resultado')")
+        if cursor.fetchone()[0] is None:
+            logger.warning("Migração ai_analysis_results.sql não aplicada; resultado da IA não persistido.")
+            return result
+        cursor.execute(
+            """INSERT INTO analise_ia_resultado
+                 (analysis_id, provider, model, status, message)
+               VALUES (%s, %s, %s, %s, %s)
+               RETURNING created_at""",
+            (analysis_id, provider, model, status, message),
+        )
+        created_at = cursor.fetchone()[0]
+    result["created_at"] = created_at.isoformat() if created_at else None
+    return result
+
+
 def _analysis_payload(analysis_id: int):
     data = _analysis_or_404(analysis_id)
     extraction, disciplines = obter_extracao_historico(analysis_id)
@@ -300,6 +349,7 @@ def _analysis_payload(analysis_id: int):
             "rows": [_disciplina_extraida_payload(row) for row in disciplines],
         },
         "suggestions": _suggestions(analysis_id),
+        "ai_result": _latest_ai_result(analysis_id),
     }
 
 
@@ -545,26 +595,93 @@ def review_history(analysis_id: int, payload: HistoryReview):
     return _analysis_payload(analysis_id)
 
 
+def _normalize_agent_result(output, context):
+    if isinstance(output, list):
+        suggestions = output
+        status = "matched" if suggestions else "no_match"
+        message = (
+            "A IA encontrou sugestões para revisão do coordenador."
+            if suggestions else
+            "O adaptador não retornou sugestões; revise se há conteúdo suficiente nos documentos."
+        )
+    elif isinstance(output, dict):
+        suggestions = output.get("suggestions")
+        status = output.get("status")
+        message = str(output.get("message") or "").strip()
+    else:
+        raise ValueError("A resposta da IA não está no formato esperado.")
+
+    if status not in {"matched", "no_match", "insufficient_data"}:
+        raise ValueError("A IA retornou uma classificação inválida.")
+    if not message:
+        raise ValueError("A resposta da IA precisa explicar o resultado.")
+    if not isinstance(suggestions, list):
+        raise ValueError("A IA não retornou uma lista de sugestões.")
+    if status == "matched" and not suggestions:
+        raise ValueError("A IA classificou como correspondência, mas não retornou sugestões.")
+    if status != "matched" and suggestions:
+        raise ValueError("A IA retornou sugestões junto a uma classificação sem correspondência.")
+    _validate_agent_suggestions(suggestions, context)
+    return status, message, suggestions
+
+
+def _finish_ai_analysis(analysis_id, provider, model, status, message):
+    ai_result = _record_ai_result(analysis_id, provider, model, status, message)
+    return {"suggestions": _suggestions(analysis_id), "ai_result": ai_result}
+
+
 @app.post("/api/analyses/{analysis_id}/ai-analysis")
 def run_ai_analysis(analysis_id: int):
     data = _analysis_payload(analysis_id)
     if not data["extraction"] or not data["extraction"]["confirmed"]:
         raise HTTPException(status_code=409, detail="O coordenador deve revisar e confirmar o histórico antes da análise.")
-    agent = get_agent()
-    if agent is None:
-        return {
-            "suggestions": [],
-            "ai_configured": False,
-            "message": "Agente de IA ainda não conectado. Você pode adicionar correspondências manualmente e concluir a revisão.",
-        }
-    context = _build_agent_context(analysis_id)
+
+    provider = os.getenv("AI_PROVIDER", "none").strip().lower() or "none"
+    model = os.getenv("GEMINI_MODEL", "").strip() or None
     try:
-        suggestions = agent.analyze(context)
-        _validate_agent_suggestions(suggestions, context)
-        _save_suggestions(analysis_id, suggestions, agent.provider_name, agent.model_name)
+        agent = get_agent()
     except Exception as error:
-        # Log only controlled provider/validation messages. Other exception
-        # details can include database connection data or document content.
+        logger.error("Falha ao configurar agente de IA (analysis_id=%s, tipo=%s)", analysis_id, type(error).__name__)
+        message = "Não foi possível iniciar o serviço de IA. Confira a configuração e tente novamente."
+        _record_ai_result(analysis_id, provider, model, "error", message)
+        raise HTTPException(status_code=502, detail=message) from error
+
+    if agent is None:
+        message = "A IA não está conectada. Confira a chave e a configuração do serviço; depois, tente novamente."
+        return _finish_ai_analysis(analysis_id, provider, model, "unavailable", message)
+
+    provider = getattr(agent, "provider_name", provider)
+    model = getattr(agent, "model_name", model)
+    context = _build_agent_context(analysis_id)
+    candidates = context["candidates"]
+
+    if not candidates:
+        message = "Não há pares aptos para comparar. Confira se existe disciplina de origem aprovada e se a carga horária atende à regra."
+        return _finish_ai_analysis(analysis_id, provider, model, "no_eligible_pairs", message)
+
+    source_text = " ".join(
+        str(plan.get("text") or "").strip()
+        for plan in context["source_plans"]
+    ).strip()
+    if not source_text:
+        message = "Não encontrei conteúdo legível nos planos de ensino da instituição de origem. Anexe ementas ou planos com texto para comparar."
+        return _finish_ai_analysis(analysis_id, provider, model, "insufficient_data", message)
+
+    target_has_content = any(
+        str(candidate["target"].get(field) or "").strip()
+        for candidate in candidates
+        for field in ("syllabus", "content", "objectives")
+    )
+    if not target_has_content:
+        message = "As disciplinas de destino não têm ementas, conteúdos ou objetivos cadastrados. Sem essas informações, não é possível comparar o conteúdo."
+        return _finish_ai_analysis(analysis_id, provider, model, "insufficient_data", message)
+
+    try:
+        status, message, suggestions = _normalize_agent_result(agent.analyze(context), context)
+        if suggestions:
+            _save_suggestions(analysis_id, suggestions, provider, model)
+        return _finish_ai_analysis(analysis_id, provider, model, status, message)
+    except Exception as error:
         diagnostic = (
             str(error)
             if isinstance(error, (RuntimeError, ValueError))
@@ -576,8 +693,9 @@ def run_ai_analysis(analysis_id: int):
             type(error).__name__,
             diagnostic,
         )
-        raise HTTPException(status_code=502, detail="O agente de IA não conseguiu concluir a análise.") from error
-    return {"suggestions": _suggestions(analysis_id)}
+        message = "A IA não conseguiu concluir a comparação. Confira a conexão, a chave e a cota disponível e tente novamente."
+        _record_ai_result(analysis_id, provider, model, "error", message)
+        raise HTTPException(status_code=502, detail=message) from error
 
 
 @app.get("/api/analyses/{analysis_id}/candidates")
@@ -785,7 +903,6 @@ def _build_agent_context(analysis_id: int):
 
 def _save_suggestions(analysis_id, suggestions, provider, model):
     with obter_conexao() as connection, connection.cursor() as cursor:
-        cursor.execute("DELETE FROM equivalencia_sugestao WHERE analysis_id = %s", (analysis_id,))
         for suggestion in suggestions:
             cursor.execute(
                 """INSERT INTO equivalencia_sugestao
@@ -796,12 +913,11 @@ def _save_suggestions(analysis_id, suggestions, provider, model):
                    DO UPDATE SET confidence = EXCLUDED.confidence,
                                  rationale = EXCLUDED.rationale,
                                  evidence = EXCLUDED.evidence,
-                                 decision = 'pending',
-                                 coordinator_note = '',
                                  provider = EXCLUDED.provider,
                                  model = EXCLUDED.model,
-                                 created_at = CURRENT_TIMESTAMP,
-                                 reviewed_at = NULL""",
+                                 created_at = CURRENT_TIMESTAMP
+                 WHERE equivalencia_sugestao.decision = 'pending'
+                   AND COALESCE(equivalencia_sugestao.provider, '') <> 'manual'""",
                 (
                     analysis_id,
                     suggestion["source_id"],
