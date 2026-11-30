@@ -86,3 +86,13 @@ export async function downloadReport(id, coordinatorNote) {
     body: JSON.stringify({ coordinator_note: coordinatorNote || "" }),
   }).then((r) => r.blob());
 }
+
+export async function getWorkloadOptions(id) {
+  return (await request("/analyses/" + id + "/workload-options")).json();
+}
+export async function compareWorkload(id, data) {
+  return (await request("/analyses/" + id + "/workload-check", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  })).json();
+}

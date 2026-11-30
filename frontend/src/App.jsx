@@ -10,6 +10,7 @@ import {
   createStudent, getAnalysis, getAnalyses, getCourses, getMatrices, requestAiAnalysis,
   searchStudents, updateStudent, addManualSuggestion, getCandidates,
   saveHistoryReview, getSession, getUnits, login, logout,
+  getWorkloadOptions, compareWorkload,
 } from "./api";
 
 const steps = [
@@ -384,10 +385,86 @@ function AnalysisPanel({ analysis, busy, onExtract, onAnalyze, onReview }) {
       <div className="table-heading"><div><strong>Disciplinas identificadas</strong><span>{rows.length} itens · revise antes de confirmar</span></div><span className="tag tag-neutral">Leitura de documento</span></div>
       <div className="editable-table-wrap"><table className="editable-table"><thead><tr><th>DISCIPLINA</th><th>CÓDIGO</th><th>NOTA</th><th>CARGA HORÁRIA</th><th>PERÍODO</th><th>SITUAÇÃO</th><th>APROVEITAMENTO</th></tr></thead><tbody>{edited.map((r, i) => <tr key={r.id || i}><td><input aria-label="Nome da disciplina" placeholder="Não identificado" value={r.name || ""} onChange={(e) => updateEditedRow(i, { name: e.target.value })} /></td><td><input aria-label="Código da disciplina" placeholder="Não identificado" value={r.code || ""} onChange={(e) => updateEditedRow(i, { code: e.target.value })} /></td><td><input aria-label="Nota" placeholder="Não identificada" value={r.grade || ""} onChange={(e) => updateEditedRow(i, { grade: e.target.value })} /></td><td><input aria-label="Carga horária" placeholder="Não identificada" value={r.hours || ""} onChange={(e) => updateEditedRow(i, { hours: e.target.value })} /></td><td><input aria-label="Período" placeholder="Não identificado" value={r.period || ""} onChange={(e) => updateEditedRow(i, { period: e.target.value })} /></td><td><input aria-label="Situação acadêmica" placeholder="Não identificada" value={r.status || ""} onChange={(e) => updateEditedRow(i, { status: e.target.value, academic_result: "Pendente", academic_reason: "Confirme os dados para atualizar a validação da situação." })} /></td><td className="eligibility-cell"><strong className={"academic-result " + (r.academic_result === "Excluída" ? "academic-result-excluded" : r.academic_result === "Elegível" ? "academic-result-eligible" : "academic-result-blocked")}>{r.academic_result || "Pendente"}</strong><small>{r.academic_reason || "Confirme os dados para validar a situação."}</small></td></tr>)}</tbody></table></div>
       <button className="button button-secondary save-review" onClick={() => onReview(edited)} disabled={!rows.length || busy}>{busy ? <LoaderCircle className="spin" size={15} /> : <Check size={15} />} Confirmar dados extraídos</button>
+      <WorkloadComparisonPanel analysis={analysis} />
       <div className="ai-next"><div><Sparkles size={17} /><span><strong>Sugestões de equivalência por IA</strong><small>O agente poderá comparar ementas, conteúdos e carga horária.</small></span></div><button className="button button-primary" onClick={onAnalyze} disabled={!analysis.extraction.confirmed || dirty || busy} title={dirty ? "Salve e confirme suas alterações antes da análise" : !analysis.extraction.confirmed ? "Confirme os dados extraídos para continuar" : ""}>Solicitar análise <ArrowRight size={15} /></button></div>
     </>}
     </div>;
 }
+function WorkloadComparisonPanel({ analysis }) {
+  const [options, setOptions] = useState({ sources: [], targets: [] });
+  const [sourceId, setSourceId] = useState("");
+  const [targetId, setTargetId] = useState("");
+  const [result, setResult] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [comparing, setComparing] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    setResult(null);
+    setError("");
+    if (!analysis?.extraction?.confirmed) {
+      setOptions({ sources: [], targets: [] });
+      return () => { active = false; };
+    }
+    setLoading(true);
+    getWorkloadOptions(analysis.id)
+      .then((value) => { if (active) { setOptions(value); setSourceId(""); setTargetId(""); } })
+      .catch((e) => { if (active) setError(e.message); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [analysis?.id, analysis?.extraction?.confirmed]);
+
+  async function compare() {
+    setComparing(true);
+    setError("");
+    setResult(null);
+    try {
+      setResult(await compareWorkload(analysis.id, {
+        source_id: Number(sourceId), target_id: Number(targetId),
+      }));
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setComparing(false);
+    }
+  }
+
+  if (!analysis?.extraction?.confirmed) return null;
+  return <section className="workload-panel">
+    <div className="workload-heading">
+      <span className="workload-icon"><ListChecks size={17} /></span>
+      <div><strong>Comparar carga horária</strong><small>Compare uma disciplina aprovada com qualquer disciplina da unidade.</small></div>
+    </div>
+    {loading ? <div className="workload-message">Carregando disciplinas…</div> : <>
+      {!options.sources.length && <div className="workload-message">Não há disciplinas de origem aprovadas e confirmadas para comparar.</div>}
+      {!!options.sources.length && <div className="workload-fields">
+        <label className="field">Disciplina de origem
+          <select value={sourceId} onChange={(e) => { setSourceId(e.target.value); setResult(null); }}>
+            <option value="">Selecione uma disciplina aprovada</option>
+            {options.sources.map((item) => <option key={item.id} value={item.id}>{item.name}{item.code ? " · " + item.code : ""}</option>)}
+          </select>
+        </label>
+        <label className="field">Disciplina da UNIPAR
+          <select value={targetId} onChange={(e) => { setTargetId(e.target.value); setResult(null); }}>
+            <option value="">Selecione uma disciplina de destino</option>
+            {options.targets.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.course} / {item.matrix || "Matriz"}</option>)}
+          </select>
+        </label>
+        <button className="button button-secondary" onClick={compare} disabled={!sourceId || !targetId || comparing}>
+          {comparing ? <LoaderCircle className="spin" size={15} /> : null} Comparar
+        </button>
+      </div>}
+    </>}
+    {error && <div className="workload-error" role="alert">{error}</div>}
+    {result && <div className={"workload-result " + (result.attended === true ? "workload-pass" : result.attended === false ? "workload-fail" : "workload-pending")}>
+      <strong>{result.attended === true ? "Critério atendido" : result.attended === false ? "Critério não atendido" : "Carga horária não identificada"}</strong>
+      <span>{result.source.name}: {result.source.hours ? result.source.hours + "h" : "não identificada"} → {result.target.name}: {result.target.hours ? result.target.hours + "h" : "não identificada"}</span>
+      <small>{result.reason}</small>
+    </div>}
+  </section>;
+}
+
 function ReviewPanel({ analysis, onDecision, onManual }) {
   const suggestions = analysis?.suggestions || [];
   return <div className="review-stage">{!suggestions.length && <div className="empty-stage"><Sparkles size={22} /><strong>Nenhuma sugestão automática</strong><span>Se a IA não estiver configurada ou atingir o limite gratuito, o coordenador pode registrar a correspondência manualmente. As regras de aprovação e carga horária continuam valendo.</span></div>}{suggestions.map((s) => <article className="suggestion-card" key={s.id}><div className="suggestion-top"><div><span className="suggestion-label">{s.provider === "manual" ? "CORRESPONDÊNCIA MANUAL" : "SUGESTÃO DE EQUIVALÊNCIA"}</span><h3>{s.origin_name} <ArrowRight size={15} /> {s.target_name}</h3><small>{s.target_course} · Matriz {s.target_matrix}</small></div>{s.confidence != null && <span className="confidence">{Math.round(s.confidence * 100)}% confiança</span>}</div><p>{s.rationale}</p><div className="evidence-box"><strong><ShieldCheck size={14} /> Evidências consideradas</strong><span>{s.evidence_summary || (typeof s.evidence === "string" ? s.evidence : JSON.stringify(s.evidence || {})) || "Critérios registrados pelo coordenador"}</span></div><div className="suggestion-actions"><span className="tag tag-neutral">{s.decision === "pending" ? "Pendente de revisão" : s.decision === "approved" ? "Aprovada" : "Rejeitada"}</span><div><button className="button button-quiet" onClick={() => onDecision(s.id, "rejected")}>Recusar</button><button className="button button-primary" onClick={() => onDecision(s.id, "approved")}><Check size={15} /> Aprovar</button></div></div></article>)}<ManualSuggestionForm analysisId={analysis?.id} onSubmit={onManual} />
