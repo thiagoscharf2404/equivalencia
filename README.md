@@ -83,6 +83,20 @@ Arquivos alterados:
 
 Não foi necessária migração de banco: situação, confirmação e revisão já são persistidas.
 
+## Comparação da carga horária (RF046–RF047)
+
+Depois que o coordenador confirma o histórico, a etapa de análise permite selecionar uma disciplina de origem aprovada e uma disciplina de destino da unidade. O sistema compara as cargas usando a regra já aplicada à IA e às correspondências manuais: origem igual ou maior atende; origem menor não atende; valores ausentes ou inválidos ficam sem conclusão. A tela apresenta as duas cargas e o motivo, inclusive quando o critério não é atendido. Esta conferência informa a decisão ao coordenador e não cria uma equivalência automaticamente.
+
+Arquivos alterados:
+- `services/comparacao_carga_horaria.py`: regra compartilhada de comparação (já existente; reutilizada sem alteração).
+- `api/main.py`: fornece opções do mesmo campus, valida aprovação/revisão e calcula o resultado.
+- `frontend/src/api.js`: conecta a interface aos novos recursos da API.
+- `frontend/src/App.jsx`: permite escolher as disciplinas e visualizar cargas, resultado e motivo.
+- `frontend/src/styles.css`: apresenta os resultados de forma distinta, inclusive no tema noturno.
+- `README.md`: registra a regra e as decisões técnicas.
+
+Não é necessária migração de banco: os dados de carga horária já estão persistidos. A comparação pode ser consultada para qualquer disciplina destino da unidade, inclusive quando a carga da origem é insuficiente; apenas as equivalências aptas continuam liberadas para sugestão ou cadastro.
+
 ## Fluxo da coordenação
 
 1. Localizar um cadastro de aluno ou cadastrar um novo. O mesmo cadastro pode ser reutilizado em várias análises; RA é opcional.
