@@ -36,7 +36,7 @@ pip install -r requirements.txt
 ```
 
 2. Configure `.env` com acesso ao PostgreSQL. Use `.env.example` como referência e não compartilhe credenciais.
-3. Aplique uma vez, nesta ordem, as migrações `sql/migrations/auth_coordenacao.sql` e `sql/migrations/equivalencias_ia.sql` no banco usado pelo projeto. A primeira cria as unidades e contas de coordenação e associa os dados existentes à unidade principal.
+3. Aplique uma vez, nesta ordem, as migrações `sql/migrations/auth_coordenacao.sql`, `sql/migrations/equivalencias_ia.sql` e `sql/migrations/ai_analysis_results.sql` no banco usado pelo projeto. A primeira cria as unidades e contas de coordenação e associa os dados existentes à unidade principal.
 4. Defina `APP_ENV=development` durante testes locais e `SESSION_SECRET` no `.env` com um valor aleatório de pelo menos 32 caracteres. Para criar um valor no PowerShell: `py -c "import secrets; print(secrets.token_urlsafe(48))"`. O cadastro inicial aceita senha curta apenas em desenvolvimento; em produção, exige ao menos 12 caracteres.
 5. Cadastre o primeiro acesso à coordenação sem colocar a senha no histórico do terminal:
 
@@ -110,11 +110,23 @@ Não é necessária migração de banco: os dados de carga horária já estão p
 
 A IA é uma fonte de sugestões. A decisão acadêmica continua com o coordenador. A interface continua o fluxo mesmo quando a IA ainda não foi conectada.
 
-## Integração de IA
+## Comparação de conteúdo com IA
 
-`services/equivalencia_agent.py` define o contrato `EquivalenceAgent` e o adaptador REST `GeminiAgent`. Ele recebe disciplinas de origem confirmadas como aprovadas, o texto dos planos/ementas enviados e as disciplinas cadastradas em todas as matrizes dos cursos da mesma unidade do curso de referência. O nome e o RA do aluno não são enviados ao Gemini. A comparação exige carga horária de origem igual ou maior, e sugestões só podem apontar para pares previamente elegíveis. A coordenação revisa e toma a decisão final.
+A integração usa `services/equivalencia_agent.py`, adaptador REST `GeminiAgent`, com `GEMINI_MODEL` (no Render, `gemini-2.5-flash`). Antes da chamada, a API exige histórico confirmado, disciplina de origem revisada e aprovada, carga horária suficiente, plano de origem com texto legível e conteúdo cadastrado nas disciplinas de destino. O Gemini compara ementas, tópicos, objetivos e carga horária; nome semelhante, sozinho, não é evidência.
 
-O Render configura `AI_PROVIDER=gemini` e `GEMINI_MODEL=gemini-2.5-flash`; adicione `GEMINI_API_KEY` no painel do serviço. A chave é obtida no Google AI Studio. A modalidade gratuita tem limites de uso que podem mudar e o conteúdo enviado pode ser usado pelo Google para melhoria dos serviços; use somente documentos e dados de teste autorizados. Ao não configurar a chave, não há chamada externa e o fluxo manual continua disponível.
+O sistema envia ao Gemini o texto dos planos de origem e os dados acadêmicos usados na comparação; o nome e o RA do aluno não são enviados. A cota gratuita pode mudar. Use somente documentos de teste autorizados.
+
+A resposta estruturada diferencia `matched`, `no_match` e `insufficient_data`, trazendo mensagem, justificativa, confiança e evidências (tópicos de origem e destino, sobreposição, carga horária e limitações). A API valida se os pares retornados estavam entre os candidatos autorizados. A interface mostra separadamente falta de dados, ausência de correspondência, falta de pares aptos, IA indisponível e falha; oferece nova tentativa quando a IA está indisponível ou falha. Sugestões começam pendentes e somente ações do coordenador aprovam ou rejeitam. Uma nova execução não apaga decisões humanas existentes.
+
+Resultados e tentativas são associados à análise na tabela `analise_ia_resultado`, com status, serviço, modelo, mensagem e data. A migração `sql/migrations/ai_analysis_results.sql` precisa ser aplicada ao PostgreSQL antes da publicação para persistir esses estados. Sem a migração, a API continua respondendo, mas registra aviso e não consegue manter o estado após reabrir a análise.
+
+Arquivos desta implementação:
+- `services/equivalencia_agent.py`: critérios, saída estruturada e status de conteúdo.
+- `api/main.py`: verificações de dados, validação da resposta, preservação de decisões e persistência do resultado.
+- `frontend/src/App.jsx`: mensagens distintas, exibição do resultado e nova tentativa.
+- `frontend/src/styles.css`: apresentação visual dos estados.
+- `sql/migrations/ai_analysis_results.sql`: armazenamento dos resultados e tentativas.
+- `README.md`: serviço/modelo, critérios, integração e instruções da migração.
 
 ## Parecer institucional
 
