@@ -610,7 +610,7 @@ def workload_options(analysis_id: int):
                  JOIN curso c ON c.id = m.curso_id
                 WHERE c.unidade_id = (SELECT unidade_id FROM curso WHERE id = %s)
                 ORDER BY c.nome, m.codigo, d.periodo, d.nome""",
-            (data[7],),
+            (data["target_course_id"],),
         )
         targets = cursor.fetchall()
     return {
@@ -650,7 +650,7 @@ def check_workload(analysis_id: int, payload: WorkloadComparisonInput):
                  JOIN curso c ON c.id = m.curso_id
                 WHERE d.id = %s
                   AND c.unidade_id = (SELECT unidade_id FROM curso WHERE id = %s)""",
-            (payload.target_id, data[7]),
+            (payload.target_id, data["target_course_id"]),
         )
         target = cursor.fetchone()
     if target is None:
