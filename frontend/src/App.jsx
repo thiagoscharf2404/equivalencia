@@ -165,7 +165,9 @@ function App() {
     try {
       const data = await getAnalysis(id);
       setActiveId(id); setAnalysis(data);
-      setStep(data.suggestions?.length ? (data.suggestions.every((s) => s.decision !== "pending") ? 6 : 5) : 4);
+      setStep(data.suggestions?.length
+        ? (data.suggestions.every((s) => s.decision !== "pending") ? 6 : 5)
+        : data.ai_result ? 5 : 4);
       setScreen("wizard");
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
@@ -203,10 +205,13 @@ function App() {
     setBusy(true); setError(""); setNotice("");
     try {
       const result = await requestAiAnalysis(activeId);
-      setAnalysis((a) => ({ ...a, suggestions: result.suggestions, ai_analysis_done: true }));
+      setAnalysis((a) => ({ ...a, suggestions: result.suggestions, ai_result: result.ai_result || null, ai_analysis_done: true }));
       setStep(5);
-      if (result.ai_configured === false) setNotice(result.message);
-    } catch (e) { setError(e.message); }
+      if (result.ai_result?.status !== "matched" && result.ai_result?.message) setNotice(result.ai_result.message);
+    } catch (e) {
+      setError(e.message);
+      try { setAnalysis(await getAnalysis(activeId)); } catch { /* mantém o erro original visível */ }
+    }
     finally { setBusy(false); }
   }
   async function saveDecision(suggestionId, decision) {
@@ -299,7 +304,7 @@ function App() {
                 {step === 2 && <div className="field-grid"><label className="field">Curso de referência<select value={form.target_course_id} onChange={(e) => { change("target_course_id", e.target.value); change("target_matrix_id", ""); }}><option value="">Selecione o curso</option>{courses.map((c) => <option key={c.id} value={c.id}>{c.name} · {c.code}</option>)}</select></label><label className="field">Matriz curricular<select value={form.target_matrix_id} onChange={(e) => change("target_matrix_id", e.target.value)} disabled={!matrices.length}><option value="">Selecione a matriz</option>{matrices.map((m) => <option key={m.id} value={m.id}>{m.code}</option>)}</select></label><label className="field">Período de ingresso<input value={form.term} onChange={(e) => change("term", e.target.value)} placeholder="Ex.: 1/2027" /></label><div className="inline-note full"><GraduationCap size={17} /><span>O curso escolhido identifica a unidade acadêmica; a IA pesquisará as disciplinas de todos os cursos e matrizes dessa unidade. O coordenador decide o que se aplica à transferência.</span></div></div>}
                   {step === 3 && <div className="upload-stack"><FileDrop title="Histórico acadêmico" hint="Obrigatório · PDF ou DOCX · até 20 MB" file={form.history} onFile={(file) => change("history", file)} onRemove={() => change("history", null)} /><FileDrop title="Ementas ou planos de ensino da origem" hint="Envie os arquivos com nome da disciplina, ementa/conteúdo e carga horária para uma comparação mais confiável · PDF ou DOCX" multiple files={form.plans} onFiles={(files) => change("plans", files)} onRemove={(index) => change("plans", form.plans.filter((_, i) => i !== index))} /></div>}
                 {step === 4 && <AnalysisPanel analysis={analysis} busy={busy} onExtract={runExtraction} onAnalyze={runAi} onReview={async (rows) => { try { const value = await saveHistoryReview(activeId, rows, true); setAnalysis(value); setNotice("Dados do histórico confirmados pelo coordenador."); } catch (e) { setError(e.message); } }} />}
-                {step === 5 && <ReviewPanel analysis={analysis} onDecision={saveDecision} onManual={async (data) => { try { setAnalysis(await addManualSuggestion(activeId, data)); setNotice("Correspondência manual adicionada à fila de revisão."); } catch (e) { setError(e.message); } }} />}
+                {step === 5 && <ReviewPanel analysis={analysis} busy={busy} onRetryAi={runAi} onDecision={saveDecision} onManual={async (data) => { try { setAnalysis(await addManualSuggestion(activeId, data)); setNotice("Correspondência manual adicionada à fila de revisão."); } catch (e) { setError(e.message); } }} />}
                 {step === 6 && <ReportPreview analysis={analysis} note={coordinatorNote} setNote={setCoordinatorNote} busy={busy} onDownload={makeReport} />}
                 <div className="form-footer"><button className="button button-quiet" onClick={() => step === 0 ? setScreen("home") : setStep(step - 1)}><ArrowLeft size={16} /> Voltar</button>
                   {step < 4 && <button className="button button-primary" onClick={continueStep} disabled={busy}>{busy ? <LoaderCircle className="spin" size={16} /> : null}{step === 3 ? "Registrar e continuar" : "Continuar"}<ArrowRight size={16} /></button>}
@@ -386,7 +391,8 @@ function AnalysisPanel({ analysis, busy, onExtract, onAnalyze, onReview }) {
       <div className="editable-table-wrap"><table className="editable-table"><thead><tr><th>DISCIPLINA</th><th>CÓDIGO</th><th>NOTA</th><th>CARGA HORÁRIA</th><th>PERÍODO</th><th>SITUAÇÃO</th><th>APROVEITAMENTO</th></tr></thead><tbody>{edited.map((r, i) => <tr key={r.id || i}><td><input aria-label="Nome da disciplina" placeholder="Não identificado" value={r.name || ""} onChange={(e) => updateEditedRow(i, { name: e.target.value })} /></td><td><input aria-label="Código da disciplina" placeholder="Não identificado" value={r.code || ""} onChange={(e) => updateEditedRow(i, { code: e.target.value })} /></td><td><input aria-label="Nota" placeholder="Não identificada" value={r.grade || ""} onChange={(e) => updateEditedRow(i, { grade: e.target.value })} /></td><td><input aria-label="Carga horária" placeholder="Não identificada" value={r.hours || ""} onChange={(e) => updateEditedRow(i, { hours: e.target.value })} /></td><td><input aria-label="Período" placeholder="Não identificado" value={r.period || ""} onChange={(e) => updateEditedRow(i, { period: e.target.value })} /></td><td><input aria-label="Situação acadêmica" placeholder="Não identificada" value={r.status || ""} onChange={(e) => updateEditedRow(i, { status: e.target.value, academic_result: "Pendente", academic_reason: "Confirme os dados para atualizar a validação da situação." })} /></td><td className="eligibility-cell"><strong className={"academic-result " + (r.academic_result === "Excluída" ? "academic-result-excluded" : r.academic_result === "Elegível" ? "academic-result-eligible" : "academic-result-blocked")}>{r.academic_result || "Pendente"}</strong><small>{r.academic_reason || "Confirme os dados para validar a situação."}</small></td></tr>)}</tbody></table></div>
       <button className="button button-secondary save-review" onClick={() => onReview(edited)} disabled={!rows.length || busy}>{busy ? <LoaderCircle className="spin" size={15} /> : <Check size={15} />} Confirmar dados extraídos</button>
       <WorkloadComparisonPanel analysis={analysis} />
-      <div className="ai-next"><div><Sparkles size={17} /><span><strong>Sugestões de equivalência por IA</strong><small>O agente poderá comparar ementas, conteúdos e carga horária.</small></span></div><button className="button button-primary" onClick={onAnalyze} disabled={!analysis.extraction.confirmed || dirty || busy} title={dirty ? "Salve e confirme suas alterações antes da análise" : !analysis.extraction.confirmed ? "Confirme os dados extraídos para continuar" : ""}>Solicitar análise <ArrowRight size={15} /></button></div>
+      {analysis.ai_result?.status === "error" && <div className="ai-error-note" role="status"><strong>Última tentativa não concluída</strong><span>{analysis.ai_result.message}</span></div>}
+      <div className="ai-next"><div><Sparkles size={17} /><span><strong>Sugestões de equivalência por IA</strong><small>O agente poderá comparar ementas, conteúdos e carga horária.</small></span></div><button className="button button-primary" onClick={onAnalyze} disabled={!analysis.extraction.confirmed || dirty || busy} title={dirty ? "Salve e confirme suas alterações antes da análise" : !analysis.extraction.confirmed ? "Confirme os dados extraídos para continuar" : ""}>{analysis.ai_result?.status === "error" ? "Tentar novamente" : "Solicitar análise"} <ArrowRight size={15} /></button></div>
     </>}
     </div>;
 }
@@ -465,9 +471,33 @@ function WorkloadComparisonPanel({ analysis }) {
   </section>;
 }
 
-function ReviewPanel({ analysis, onDecision, onManual }) {
+function ReviewPanel({ analysis, busy, onRetryAi, onDecision, onManual }) {
   const suggestions = analysis?.suggestions || [];
-  return <div className="review-stage">{!suggestions.length && <div className="empty-stage"><Sparkles size={22} /><strong>Nenhuma sugestão automática</strong><span>Se a IA não estiver configurada ou atingir o limite gratuito, o coordenador pode registrar a correspondência manualmente. As regras de aprovação e carga horária continuam valendo.</span></div>}{suggestions.map((s) => <article className="suggestion-card" key={s.id}><div className="suggestion-top"><div><span className="suggestion-label">{s.provider === "manual" ? "CORRESPONDÊNCIA MANUAL" : "SUGESTÃO DE EQUIVALÊNCIA"}</span><h3>{s.origin_name} <ArrowRight size={15} /> {s.target_name}</h3><small>{s.target_course} · Matriz {s.target_matrix}</small></div>{s.confidence != null && <span className="confidence">{Math.round(s.confidence * 100)}% confiança</span>}</div><p>{s.rationale}</p><div className="evidence-box"><strong><ShieldCheck size={14} /> Evidências consideradas</strong><span>{s.evidence_summary || (typeof s.evidence === "string" ? s.evidence : JSON.stringify(s.evidence || {})) || "Critérios registrados pelo coordenador"}</span></div><div className="suggestion-actions"><span className="tag tag-neutral">{s.decision === "pending" ? "Pendente de revisão" : s.decision === "approved" ? "Aprovada" : "Rejeitada"}</span><div><button className="button button-quiet" onClick={() => onDecision(s.id, "rejected")}>Recusar</button><button className="button button-primary" onClick={() => onDecision(s.id, "approved")}><Check size={15} /> Aprovar</button></div></div></article>)}<ManualSuggestionForm analysisId={analysis?.id} onSubmit={onManual} />
+  const result = analysis?.ai_result;
+  const emptyState = {
+    insufficient_data: ["Dados insuficientes para comparar", result?.message || "Inclua conteúdo legível das disciplinas de origem e destino."],
+    no_match: ["Nenhuma correspondência com evidência suficiente", result?.message || "A IA não encontrou conteúdo suficiente em comum para sugerir equivalência."],
+    no_eligible_pairs: ["Nenhum par apto para análise", result?.message || "Confira a situação acadêmica e as cargas horárias."],
+    unavailable: ["IA indisponível", result?.message || "A IA não está conectada."],
+    error: ["Falha na análise por IA", result?.message || "Tente novamente."],
+  }[result?.status] || ["Nenhuma sugestão automática", "Não há resultado salvo para esta análise. Você pode registrar a correspondência manualmente."];
+
+  return <div className="review-stage">
+    {result && suggestions.length > 0 && <div className={"ai-result-banner ai-result-" + result.status}>
+      <strong>Última análise: {result.status === "matched" ? "sugestões encontradas" : emptyState[0]}</strong>
+      <span>{result.message}</span>
+    </div>}
+    {!suggestions.length && <div className={"empty-stage ai-empty ai-result-" + (result?.status || "none")}>
+      <Sparkles size={22} /><strong>{emptyState[0]}</strong><span>{emptyState[1]}</span>
+      {(result?.status === "unavailable" || result?.status === "error") && <button className="button button-secondary" onClick={onRetryAi} disabled={busy}>{busy ? <LoaderCircle className="spin" size={15} /> : null} Tentar novamente</button>}
+    </div>}
+    {suggestions.map((s) => <article className="suggestion-card" key={s.id}>
+      <div className="suggestion-top"><div><span className="suggestion-label">{s.provider === "manual" ? "CORRESPONDÊNCIA MANUAL" : "SUGESTÃO DE EQUIVALÊNCIA"}</span><h3>{s.origin_name} <ArrowRight size={15} /> {s.target_name}</h3><small>{s.target_course} · Matriz {s.target_matrix}</small></div>{s.confidence != null && <span className="confidence">{Math.round(s.confidence * 100)}% confiança</span>}</div>
+      <p>{s.rationale}</p>
+      <div className="evidence-box"><strong><ShieldCheck size={14} /> Evidências consideradas</strong><span>{s.evidence_summary || (typeof s.evidence === "string" ? s.evidence : JSON.stringify(s.evidence || {})) || "Critérios registrados pelo coordenador"}</span></div>
+      <div className="suggestion-actions"><span className="tag tag-neutral">{s.decision === "pending" ? "Pendente de revisão" : s.decision === "approved" ? "Aprovada" : "Rejeitada"}</span><div><button className="button button-quiet" onClick={() => onDecision(s.id, "rejected")}>Recusar</button><button className="button button-primary" onClick={() => onDecision(s.id, "approved")}><Check size={15} /> Aprovar</button></div></div>
+    </article>)}
+    <ManualSuggestionForm analysisId={analysis?.id} onSubmit={onManual} />
   </div>;
 }
 
